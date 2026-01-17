@@ -107,6 +107,10 @@ func NewSystemBackend(core *Core, logger log.Logger) *SystemBackend {
 				"decode-token",
 				"mfa/validate",
 
+				// GET sys/auth returns limited information about
+				// available auth methods when unauthed.
+				"auth",
+
 				// These endpoints are unauthenticated only with the
 				// "disable_unauthed_rekey_endpoints" listener property explicitly
 				// set to false. Note that they are not routable through the normal
@@ -864,6 +868,14 @@ func (b *SystemBackend) handleGenerateRootDecodeTokenUpdate(ctx context.Context,
 		},
 	}
 	return resp, nil
+}
+
+func (b *SystemBackend) unauthMountInfo(ctx context.Context, entry *MountEntry) map[string]interface{} {
+	return map[string]interface{}{
+		"type":        entry.Type,
+		"description": entry.Description,
+		"accessor":    entry.Accessor,
+	}
 }
 
 func (b *SystemBackend) mountInfo(ctx context.Context, entry *MountEntry) map[string]interface{} {
@@ -2122,14 +2134,26 @@ func (b *SystemBackend) handleAuthTable(ctx context.Context, req *logical.Reques
 		Data: make(map[string]interface{}),
 	}
 
-	for _, entry := range b.Core.auth.Entries {
-		// Only show entries for current namespace
-		if entry.Namespace().Path != ns.Path {
-			continue
-		}
+	if req.ClientToken != "" {
+		for _, entry := range b.Core.auth.Entries {
+			// Only show entries for current namespace
+			if entry.Namespace().Path != ns.Path {
+				continue
+			}
 
-		info := b.mountInfo(ctx, entry)
-		resp.Data[entry.Path] = info
+			info := b.mountInfo(ctx, entry)
+			resp.Data[entry.Path] = info
+		}
+	} else {
+		for _, entry := range b.Core.auth.Entries {
+			// Only show entries for current namespace
+			if entry.Namespace().Path != ns.Path {
+				continue
+			}
+
+			info := b.unauthMountInfo(ctx, entry)
+			resp.Data[entry.Path] = info
+		}
 	}
 
 	return resp, nil
